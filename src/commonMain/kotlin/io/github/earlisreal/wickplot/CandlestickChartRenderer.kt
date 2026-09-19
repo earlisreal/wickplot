@@ -61,7 +61,9 @@ fun DrawScope.drawCandlestickChart(
     val plotHeight = (size.height - bottomAxis - topPad).coerceAtLeast(1f)
     val plotBottom = plotTop + plotHeight
     val volumeHeight = plotHeight * 0.18f
-    val crosshairBar = crosshair?.let { viewport.barIndexAt(it.x, plotLeft, plotWidth) }
+    val crosshairBar = crosshair
+        ?.let { viewport.barIndexAt(it.x, plotLeft, plotWidth) }
+        ?.takeIf { it in bars.indices }
     val resolvedCrosshairTimeFormatter = crosshairTimeFormatter ?: defaultCrosshairTimeFormatter(bars)
 
     val axisStyle = TextStyle(color = colors.axisText, fontSize = 10.sp)
