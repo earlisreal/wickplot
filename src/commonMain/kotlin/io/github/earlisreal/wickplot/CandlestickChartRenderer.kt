@@ -21,7 +21,7 @@ import kotlin.math.round
 
 // Shared layout metrics so the composable's pointer math and the renderer agree on the plot rect.
 internal val RIGHT_AXIS_DP = 56.dp
-internal val BOTTOM_AXIS_DP = 22.dp
+internal val BOTTOM_AXIS_DP = 42.dp
 internal val TOP_PAD_DP = 8.dp
 
 // Target vertical gap between horizontal price gridlines; the actual line count adapts to plot height.
@@ -47,6 +47,7 @@ fun DrawScope.drawCandlestickChart(
     crosshair: Offset? = null,
     overlays: List<LineOverlay> = emptyList(),
     intraday: Boolean = false,
+    crosshairTimeFormatter: ((LocalDateTime) -> String)? = null,
 ) {
     drawRect(colors.background, size = size)
     if (bars.isEmpty() || viewport.visibleBars <= 0) return
@@ -60,6 +61,8 @@ fun DrawScope.drawCandlestickChart(
     val plotHeight = (size.height - bottomAxis - topPad).coerceAtLeast(1f)
     val plotBottom = plotTop + plotHeight
     val volumeHeight = plotHeight * 0.18f
+    val crosshairBar = crosshair?.let { viewport.barIndexAt(it.x, plotLeft, plotWidth) }
+    val resolvedCrosshairTimeFormatter = crosshairTimeFormatter ?: defaultCrosshairTimeFormatter(bars)
 
     val axisStyle = TextStyle(color = colors.axisText, fontSize = 10.sp)
 
@@ -140,11 +143,36 @@ fun DrawScope.drawCandlestickChart(
     }
 
     // ── Time axis labels (aligned with the vertical grid; HH:MM intraday, MM-DD daily/weekly) ──
+    val dateTagStyle = TextStyle(color = colors.background, fontSize = 10.sp)
+    val dateTagPadX = 4.dp.toPx()
+    val dateTagPadY = 2.dp.toPx()
+    val dateTagGap = 2.dp.toPx()
+    val reservedDateTag = textMeasurer.measure("Sun, Sep 20, 2026 18:56:40", dateTagStyle).size.height + dateTagPadY * 2f
     for (idx in tickIndices) {
         val x = viewport.xCenter(idx, plotLeft, plotWidth)
         val layout = textMeasurer.measure(timeLabel(bars[idx].timestamp, intraday), axisStyle)
         val lx = (x - layout.size.width / 2f).coerceIn(0f, plotWidth - layout.size.width)
-        drawText(layout, topLeft = Offset(lx, plotBottom + 3.dp.toPx()))
+        drawText(layout, topLeft = Offset(lx, plotBottom + dateTagGap + reservedDateTag + 3.dp.toPx()))
+    }
+
+    // ── Cursor date tag (aligned with the snapped crosshair candle) ──
+    if (crosshairBar != null) {
+        val x = viewport.xCenter(crosshairBar, plotLeft, plotWidth)
+        val rawText = resolvedCrosshairTimeFormatter(bars[crosshairBar].timestamp).replace('\n', ' ')
+        val maxTextWidth = (plotWidth - dateTagPadX * 2f).toInt().coerceAtLeast(1)
+        val text = fitSingleLine(rawText, textMeasurer, dateTagStyle, maxTextWidth)
+        val layout = textMeasurer.measure(text, dateTagStyle)
+        val tagW = layout.size.width + dateTagPadX * 2f
+        val tagH = layout.size.height + dateTagPadY * 2f
+        val maxTagX = (plotLeft + plotWidth - tagW).coerceAtLeast(plotLeft)
+        val tagX = (x - tagW / 2f).coerceIn(plotLeft, maxTagX)
+        val tagY = plotBottom + dateTagGap
+        drawRect(
+            colors.crosshair.copy(alpha = 1f),
+            topLeft = Offset(tagX, tagY),
+            size = Size(tagW, tagH),
+        )
+        drawText(layout, topLeft = Offset(tagX + dateTagPadX, tagY + dateTagPadY))
     }
 
     // ── Trade markers (exact-price diamonds) ──
@@ -161,7 +189,6 @@ fun DrawScope.drawCandlestickChart(
     }
 
     // ── Crosshair + price tag (vertical snaps to the nearest bar; the price line floats with the cursor) ──
-    val crosshairBar = crosshair?.let { viewport.barIndexAt(it.x, plotLeft, plotWidth) }
     if (crosshair != null && crosshairBar != null) {
         val x = viewport.xCenter(crosshairBar, plotLeft, plotWidth)
         val y = crosshair.y.coerceIn(plotTop, plotBottom)
@@ -210,6 +237,34 @@ private fun DrawScope.drawLegend(
         drawText(layout, topLeft = Offset(pad * 2, y))
         y += layout.size.height + gap
     }
+}
+
+internal fun defaultCrosshairTimeFormatter(bars: List<Candle>): (LocalDateTime) -> String {
+    val includeSeconds = bars.any { it.timestamp.second != 0 || it.timestamp.nanosecond != 0 }
+    return { ts ->
+        val weekday = WEEKDAY_NAMES[ts.date.dayOfWeek.ordinal]
+        val month = MONTH_NAMES[ts.month.ordinal]
+        val seconds = if (includeSeconds) ":${pad2(ts.second)}" else ""
+        "$weekday, $month ${ts.day}, ${ts.year} ${pad2(ts.hour)}:${pad2(ts.minute)}$seconds"
+    }
+}
+
+internal fun defaultCrosshairTimeLabel(bars: List<Candle>, ts: LocalDateTime): String =
+    defaultCrosshairTimeFormatter(bars)(ts)
+
+private val WEEKDAY_NAMES = arrayOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+private val MONTH_NAMES = arrayOf(
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+    "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+)
+
+private fun fitSingleLine(text: String, tm: TextMeasurer, style: TextStyle, maxWidth: Int): String {
+    if (tm.measure(text, style).size.width <= maxWidth) return text
+    for (end in text.length downTo 1) {
+        val candidate = text.take(end) + "…"
+        if (tm.measure(candidate, style).size.width <= maxWidth) return candidate
+    }
+    return "…"
 }
 
 private fun timeLabel(ts: LocalDateTime, intraday: Boolean): String =

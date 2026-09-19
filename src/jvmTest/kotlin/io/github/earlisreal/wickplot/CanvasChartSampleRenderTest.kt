@@ -60,9 +60,43 @@ class CanvasChartSampleRenderTest {
         }
         File(outDir, "sample-intraday-vwap.png").writeBytes(intraday)
 
+        // Narrow edge cases: the snapped date tag must stay readable at both plot boundaries.
+        val edge = renderPng(320, 220, scale = 2f) {
+            drawCandlestickChart(
+                minuteBars,
+                ivMarkers,
+                ivViewport,
+                ChartColors.Light,
+                it,
+                "ACME · 1m",
+                Offset(1f, 400f),
+                crosshairTimeFormatter = { timestamp ->
+                    "${timestamp.date} ${timestamp.hour.toString().padStart(2, '0')}:${timestamp.minute.toString().padStart(2, '0')}"
+                },
+            )
+        }
+        File(outDir, "sample-crosshair-date-edge.png").writeBytes(edge)
+        val edgeRight = renderPng(320, 220, scale = 2f) {
+            drawCandlestickChart(
+                minuteBars,
+                ivMarkers,
+                ivViewport,
+                ChartColors.Dark,
+                it,
+                "ACME · 1m",
+                Offset(620f, 400f),
+                crosshairTimeFormatter = { timestamp ->
+                    "${timestamp.date} ${timestamp.hour.toString().padStart(2, '0')}:${timestamp.minute.toString().padStart(2, '0')}"
+                },
+            )
+        }
+        File(outDir, "sample-crosshair-date-edge-right.png").writeBytes(edgeRight)
+
         assertTrue(dark.size > 1000, "dark PNG should have real content")
         assertTrue(light.size > 1000, "light PNG should have real content")
         assertTrue(intraday.size > 1000, "intraday PNG should have real content")
+        assertTrue(edge.size > 1000, "crosshair date edge PNG should have real content")
+        assertTrue(edgeRight.size > 1000, "right crosshair date edge PNG should have real content")
     }
 
     @Test

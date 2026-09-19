@@ -12,6 +12,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.rememberTextMeasurer
+import kotlinx.datetime.LocalDateTime
 
 /**
  * Native Compose-[Canvas] candlestick chart. Interaction: drag to pan, scroll to zoom
@@ -30,8 +31,10 @@ fun CandlestickCanvasChart(
     overlays: List<LineOverlay> = emptyList(),
     intraday: Boolean = false,
     initialWindow: BarWindow = BarWindow.initial(bars.size),
+    crosshairTimeFormatter: ((LocalDateTime) -> String)? = null,
 ) {
     val textMeasurer = rememberTextMeasurer()
+    val defaultTimeFormatter = remember(bars) { defaultCrosshairTimeFormatter(bars) }
     var window by remember(bars) { mutableStateOf(initialWindow) }
     var crosshair by remember(bars) { mutableStateOf<Offset?>(null) }
 
@@ -76,6 +79,17 @@ fun CandlestickCanvasChart(
             },
     ) {
         val viewport = ChartViewport.fit(bars, window)
-        drawCandlestickChart(bars, markers, viewport, colors, textMeasurer, title, crosshair, overlays, intraday)
+        drawCandlestickChart(
+            bars,
+            markers,
+            viewport,
+            colors,
+            textMeasurer,
+            title,
+            crosshair,
+            overlays,
+            intraday,
+            crosshairTimeFormatter ?: defaultTimeFormatter,
+        )
     }
 }

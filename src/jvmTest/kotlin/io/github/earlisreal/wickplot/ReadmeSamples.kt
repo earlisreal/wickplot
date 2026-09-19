@@ -42,3 +42,18 @@ private fun readmeIndicatorsSample(bars: List<Candle>) {
         intraday = true,
     )
 }
+
+@Suppress("unused")
+@Composable
+private fun readmeCrosshairDateTagSample(bars: List<Candle>) {
+    CandlestickCanvasChart(
+        bars = bars,
+        markers = emptyList(),
+        title = "ACME",
+        crosshairTimeFormatter = { timestamp ->
+            val hour = timestamp.hour.toString().padStart(2, '0')
+            val minute = timestamp.minute.toString().padStart(2, '0')
+            "${timestamp.date} $hour:$minute"
+        },
+    )
+}

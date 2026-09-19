@@ -60,6 +60,41 @@ Light theme:
 
 ![wickplot light sample](https://github.com/user-attachments/assets/ea669e22-db90-4942-a836-e728928595db)
 
+## Customizing the crosshair date tag
+
+The highlighted date tag will follow the selected candle on the bottom axis. Its default format
+is `Sun, Sep 20, 2026 18:56:40`, using English names and a 24-hour clock. When every supplied
+candle has zero seconds and nanoseconds, the default omits seconds: `Sun, Sep 20, 2026 18:56`.
+If any candle has nonzero seconds or nanoseconds, all date tags include seconds (including `:00`);
+fractional seconds are not printed. Detection uses the entire supplied dataset, so hovering or
+panning does not switch precision.
+
+Pass `crosshairTimeFormatter` to customize the full tag text. For example, this callback always
+shows `2026-09-20 18:56`, regardless of the data's seconds:
+
+```kotlin
+CandlestickCanvasChart(
+    bars = bars,
+    markers = emptyList(),
+    title = "ACME",
+    crosshairTimeFormatter = { timestamp ->
+        val hour = timestamp.hour.toString().padStart(2, '0')
+        val minute = timestamp.minute.toString().padStart(2, '0')
+        "${timestamp.date} $hour:$minute"
+    },
+)
+```
+
+The optional parameter is `crosshairTimeFormatter: ((LocalDateTime) -> String)? = null` on both
+`CandlestickCanvasChart` and `drawCandlestickChart`. Omit it or pass `null` to use the default.
+The callback receives the selected candle's `kotlinx.datetime.LocalDateTime` as supplied, with no
+timezone conversion, and controls only the crosshair date tag. Regular axis ticks still use
+`intraday`. The tag stays within the plot edges and uses a single-line ellipsis if it cannot fit.
+
+`LocalDateTime` cannot distinguish omitted seconds from explicit `:00`. A dataset containing
+only minute-aligned timestamps therefore omits seconds by default, even if the host considers
+it a 10s timeframe. Use the callback when the host needs a fixed precision or a different locale.
+
 ## Drawing indicators
 
 Your app computes the values, wickplot draws the lines: anything of shape
