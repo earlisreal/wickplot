@@ -162,7 +162,7 @@ fun DrawScope.drawCandlestickChart(
         val maxTextWidth = (plotWidth - dateTagPadX * 2f).toInt().coerceAtLeast(1)
         val text = fitSingleLine(rawText, textMeasurer, dateTagStyle, maxTextWidth)
         val layout = textMeasurer.measure(text, dateTagStyle)
-        val tagW = layout.size.width + dateTagPadX * 2f
+        val tagW = (layout.size.width + dateTagPadX * 2f).coerceAtMost(plotWidth)
         val tagH = layout.size.height + dateTagPadY * 2f
         val maxTagX = (plotLeft + plotWidth - tagW).coerceAtLeast(plotLeft)
         val tagX = (x - tagW / 2f).coerceIn(plotLeft, maxTagX)
@@ -172,7 +172,9 @@ fun DrawScope.drawCandlestickChart(
             topLeft = Offset(tagX, tagY),
             size = Size(tagW, tagH),
         )
-        drawText(layout, topLeft = Offset(tagX + dateTagPadX, tagY + dateTagPadY))
+        clipRect(left = tagX, top = tagY, right = tagX + tagW, bottom = tagY + tagH) {
+            drawText(layout, topLeft = Offset(tagX + dateTagPadX, tagY + dateTagPadY))
+        }
     }
 
     // ── Trade markers (exact-price diamonds) ──
