@@ -33,6 +33,15 @@ class CrosshairTimeFormatterTest {
     }
 
     @Test
+    fun `default format omits time for midnight-only data`() {
+        val timestamp = LocalDateTime(2026, 9, 20, 0, 0)
+        assertEquals(
+            "Sun, Sep 20, 2026",
+            defaultCrosshairTimeLabel(listOf(candle(timestamp)), timestamp),
+        )
+    }
+
+    @Test
     fun `default format treats fractional seconds as sub-minute precision`() {
         val timestamp = LocalDateTime(2026, 9, 20, 18, 56, 0, 1)
         assertEquals(

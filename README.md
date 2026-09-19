@@ -64,7 +64,8 @@ Light theme:
 
 The highlighted date tag will follow the selected candle on the bottom axis. Its default format
 is `Sun, Sep 20, 2026 18:56:40`, using English names and a 24-hour clock. When every supplied
-candle has zero seconds and nanoseconds, the default omits seconds: `Sun, Sep 20, 2026 18:56`.
+candle is exactly midnight, the default omits the time: `Sun, Sep 20, 2026`. Otherwise, when every
+candle has zero seconds and nanoseconds, it omits seconds: `Sun, Sep 20, 2026 18:56`.
 If any candle has nonzero seconds or nanoseconds, all date tags include seconds (including `:00`);
 fractional seconds are not printed. Detection uses the entire supplied dataset, so hovering or
 panning does not switch precision.
@@ -93,7 +94,8 @@ timezone conversion, and controls only the crosshair date tag. Regular axis tick
 
 `LocalDateTime` cannot distinguish omitted seconds from explicit `:00`. A dataset containing
 only minute-aligned timestamps therefore omits seconds by default, even if the host considers
-it a 10s timeframe. Use the callback when the host needs a fixed precision or a different locale.
+it a 10s timeframe. The same limitation applies to midnight-only data: it is treated as date-only.
+Use the callback when the host needs a fixed precision or a different locale.
 
 ## Drawing indicators
 

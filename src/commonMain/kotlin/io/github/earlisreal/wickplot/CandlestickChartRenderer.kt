@@ -244,12 +244,19 @@ private fun DrawScope.drawLegend(
 }
 
 internal fun defaultCrosshairTimeFormatter(bars: List<Candle>): (LocalDateTime) -> String {
+    val includeTime = bars.any {
+        val timestamp = it.timestamp
+        timestamp.hour != 0 || timestamp.minute != 0 || timestamp.second != 0 || timestamp.nanosecond != 0
+    }
     val includeSeconds = bars.any { it.timestamp.second != 0 || it.timestamp.nanosecond != 0 }
     return { ts ->
         val weekday = WEEKDAY_NAMES[ts.date.dayOfWeek.ordinal]
         val month = MONTH_NAMES[ts.month.ordinal]
-        val seconds = if (includeSeconds) ":${pad2(ts.second)}" else ""
-        "$weekday, $month ${ts.day}, ${ts.year} ${pad2(ts.hour)}:${pad2(ts.minute)}$seconds"
+        val time = if (includeTime) {
+            val seconds = if (includeSeconds) ":${pad2(ts.second)}" else ""
+            " ${pad2(ts.hour)}:${pad2(ts.minute)}$seconds"
+        } else ""
+        "$weekday, $month ${ts.day}, ${ts.year}$time"
     }
 }
 
