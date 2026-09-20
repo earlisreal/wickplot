@@ -10,3 +10,6 @@ _Avoid_: Date-axis highlight (when referring specifically to the tag)
 
 **Selected candle**:
 The candle nearest the cursor horizontally, whose timestamp and OHLCV values the crosshair identifies.
+
+**Chart theme**:
+The visual color palette applied to a chart, either Light or Dark.

@@ -37,7 +37,12 @@ kotlin {
 // artifact): opens the real chart with sample data so pan/zoom/crosshair can be checked by hand.
 tasks.register<JavaExec>("runSample") {
     group = "verification"
-    description = "Opens an interactive window with sample chart data for manual verification."
+    description = "Opens an interactive light-theme chart preview (use -Ptheme=dark for dark)."
+    val theme = providers.gradleProperty("theme").orElse("light").get().lowercase()
+    require(theme == "light" || theme == "dark") {
+        "theme must be 'light' or 'dark', got '$theme'"
+    }
+    systemProperty("wickplot.theme", theme)
     val jvmTestCompilation = kotlin.jvm().compilations.getByName("test")
     classpath(jvmTestCompilation.output.allOutputs, jvmTestCompilation.runtimeDependencyFiles)
     mainClass.set("io.github.earlisreal.wickplot.ManualChartAppKt")

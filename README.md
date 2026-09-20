@@ -48,13 +48,27 @@ CandlestickCanvasChart(
     bars = bars,
     markers = listOf(PriceMarker(barIndex = 12, price = 101.25, isBuy = true)),
     title = "ACME · D",
-    colors = ChartColors.Dark,   // or ChartColors.Light
+    colors = ChartColors.Light,  // default; or ChartColors.Dark
     overlays = emptyList(),      // indicator lines — see "Drawing indicators" below
     intraday = false,            // switches the time-axis format
 )
 ```
 
 Drag to pan, scroll to zoom (anchored at the cursor), hover for a crosshair with the bar's OHLCV.
+
+## Preview the chart locally
+
+The repository includes an interactive desktop preview with the same sample data and gestures as the
+chart. From the repository root, run:
+
+```powershell
+./gradlew.bat runSample                 # light theme (default)
+./gradlew.bat runSample -Ptheme=dark    # dark theme
+```
+
+The `theme` property accepts only `light` or `dark`. The published `CandlestickCanvasChart` API
+also defaults to `ChartColors.Light`; pass `colors = ChartColors.Dark` when an application needs
+the dark palette.
 
 Light theme:
 

@@ -27,7 +27,7 @@ fun CandlestickCanvasChart(
     markers: List<PriceMarker>,
     title: String,
     modifier: Modifier = Modifier,
-    colors: ChartColors = ChartColors.Dark,
+    colors: ChartColors = ChartColors.Light,
     overlays: List<LineOverlay> = emptyList(),
     intraday: Boolean = false,
     initialWindow: BarWindow = BarWindow.initial(bars.size),

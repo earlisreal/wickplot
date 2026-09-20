@@ -23,7 +23,7 @@ data class ChartColors(
     val overlay: Color,
 ) {
     companion object {
-        /** Reasonable dark palette so the chart is usable with zero configuration. */
+        /** Reasonable dark palette for hosts that prefer a dark chart. */
         val Dark = ChartColors(
             background = Color(0xFF0F1115),
             grid = Color(0xFF9AA3B2).copy(alpha = 0.12f),
@@ -39,7 +39,7 @@ data class ChartColors(
             overlay = Color(0xFF3FB950),
         )
 
-        /** Reasonable light palette so the chart is usable with zero configuration. */
+        /** Reasonable light palette used by [CandlestickCanvasChart] by default. */
         val Light = ChartColors(
             background = Color(0xFFFFFFFF),
             grid = Color(0xFF6B7180).copy(alpha = 0.12f),
