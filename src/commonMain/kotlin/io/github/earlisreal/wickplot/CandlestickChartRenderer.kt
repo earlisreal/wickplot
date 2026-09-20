@@ -21,7 +21,7 @@ import kotlin.math.round
 
 // Shared layout metrics so the composable's pointer math and the renderer agree on the plot rect.
 internal val RIGHT_AXIS_DP = 56.dp
-internal val BOTTOM_AXIS_DP = 42.dp
+internal val BOTTOM_AXIS_DP = 22.dp
 internal val TOP_PAD_DP = 8.dp
 
 // Target vertical gap between horizontal price gridlines; the actual line count adapts to plot height.
@@ -148,13 +148,12 @@ fun DrawScope.drawCandlestickChart(
     val dateTagStyle = TextStyle(color = colors.background, fontSize = 10.sp)
     val dateTagPadX = 4.dp.toPx()
     val dateTagPadY = 2.dp.toPx()
-    val dateTagGap = 2.dp.toPx()
-    val reservedDateTag = textMeasurer.measure("Sun, Sep 20, 2026 18:56:40", dateTagStyle).size.height + dateTagPadY * 2f
+    val axisLabelY = plotBottom + 3.dp.toPx()
     for (idx in tickIndices) {
         val x = viewport.xCenter(idx, plotLeft, plotWidth)
         val layout = textMeasurer.measure(timeLabel(bars[idx].timestamp, intraday), axisStyle)
         val lx = (x - layout.size.width / 2f).coerceIn(0f, plotWidth - layout.size.width)
-        drawText(layout, topLeft = Offset(lx, plotBottom + dateTagGap + reservedDateTag + 3.dp.toPx()))
+        drawText(layout, topLeft = Offset(lx, axisLabelY))
     }
 
     // ── Cursor date tag (aligned with the snapped crosshair candle) ──
@@ -168,9 +167,9 @@ fun DrawScope.drawCandlestickChart(
         val tagH = layout.size.height + dateTagPadY * 2f
         val maxTagX = (plotLeft + plotWidth - tagW).coerceAtLeast(plotLeft)
         val tagX = (x - tagW / 2f).coerceIn(plotLeft, maxTagX)
-        val tagY = plotBottom + dateTagGap
+        val tagY = axisLabelY - dateTagPadY
         drawRect(
-            colors.crosshair.copy(alpha = 1f),
+            colors.crosshair,
             topLeft = Offset(tagX, tagY),
             size = Size(tagW, tagH),
         )
