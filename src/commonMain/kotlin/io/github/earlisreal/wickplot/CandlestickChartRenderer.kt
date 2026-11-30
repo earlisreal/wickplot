@@ -48,6 +48,25 @@ fun DrawScope.drawCandlestickChart(
     overlays: List<LineOverlay> = emptyList(),
     intraday: Boolean = false,
     crosshairTimeFormatter: ((LocalDateTime) -> String)? = null,
+) = drawCandlestickChart(
+    bars, markers, viewport, colors, textMeasurer, title, crosshair, overlays, intraday,
+    backgroundBands = emptyList(),
+    crosshairTimeFormatter = crosshairTimeFormatter,
+)
+
+/** Draws the chart with [backgroundBands] clipped to the visible plot. */
+fun DrawScope.drawCandlestickChart(
+    bars: List<Candle>,
+    markers: List<PriceMarker>,
+    viewport: ChartViewport,
+    colors: ChartColors,
+    textMeasurer: TextMeasurer,
+    title: String,
+    crosshair: Offset? = null,
+    overlays: List<LineOverlay> = emptyList(),
+    intraday: Boolean = false,
+    backgroundBands: List<BackgroundBand>,
+    crosshairTimeFormatter: ((LocalDateTime) -> String)? = null,
 ) {
     drawRect(colors.background, size = size)
     if (bars.isEmpty() || viewport.visibleBars <= 0) return
@@ -61,6 +80,22 @@ fun DrawScope.drawCandlestickChart(
     val plotHeight = (size.height - bottomAxis - topPad).coerceAtLeast(1f)
     val plotBottom = plotTop + plotHeight
     val volumeHeight = plotHeight * 0.18f
+    val start = viewport.startIndex
+    val end = (start + viewport.visibleBars).coerceAtMost(bars.size)
+    val slot = viewport.slotWidth(plotWidth)
+    for (band in backgroundBands) {
+        val first = maxOf(band.startIndex, start)
+        val endExclusive = minOf(band.endIndexExclusive, end)
+        if (first < endExclusive) {
+            val left = (first - start) * slot
+            val right = ((endExclusive - start) * slot).coerceAtMost(plotWidth)
+            drawRect(
+                band.color,
+                topLeft = Offset(plotLeft + left, plotTop),
+                size = Size(right - left, plotHeight),
+            )
+        }
+    }
     val crosshairBar = crosshair
         ?.let { viewport.barIndexAt(it.x, plotLeft, plotWidth) }
         ?.takeIf { it in bars.indices }
@@ -80,9 +115,6 @@ fun DrawScope.drawCandlestickChart(
     }
     drawLine(colors.axisLine, Offset(plotLeft + plotWidth, plotTop), Offset(plotLeft + plotWidth, plotBottom), strokeWidth = 1f)
 
-    val start = viewport.startIndex
-    val end = (start + viewport.visibleBars).coerceAtMost(bars.size)
-    val slot = viewport.slotWidth(plotWidth)
     val bodyW = (slot * 0.7f).coerceAtLeast(1f)
     val wickW = (slot * 0.12f).coerceIn(1f, 3f)
 

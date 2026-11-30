@@ -15,6 +15,8 @@ Candlestick / trading charts for **Compose Multiplatform**, drawn directly on a 
   your own bar type (zero-copy), or use the bundled `OhlcvCandle`
 - Line overlays for host-computed indicators — VWAP, moving averages, band edges
   (`overlays: List<LineOverlay>`; per-line colour, stroke width, and optional legend label)
+- Background bands over candle index ranges (`backgroundBands: List<BackgroundBand>`),
+  clipped to the plot and drawn below the grid and series
 - Exact-price trade entry/exit markers (`PriceMarker` diamonds)
 - Crosshair with OHLCV legend, price axis, adaptive time axis (intraday `HH:MM` / daily `MM-DD`)
 - Cursor-anchored scroll zoom and drag pan, clamped to the data
@@ -32,7 +34,7 @@ Targets: **JVM/Desktop, iOS (arm64, simulatorArm64), wasmJs**. License: Apache-2
 
 ```kotlin
 commonMain.dependencies {
-    implementation("io.github.earlisreal:wickplot:0.1.2")
+    implementation("io.github.earlisreal:wickplot:0.1.3")
 }
 ```
 

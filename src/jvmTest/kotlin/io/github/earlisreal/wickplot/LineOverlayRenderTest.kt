@@ -4,6 +4,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asComposeCanvas
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.font.createFontFamilyResolver
 import androidx.compose.ui.unit.Density
@@ -15,6 +16,7 @@ import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.ImageInfo
 import org.jetbrains.skia.Surface
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
@@ -49,6 +51,29 @@ class LineOverlayRenderTest {
         assertTrue(pixels.contains(themeOverlay), "default-coloured overlay should use ChartColors.overlay")
     }
 
+    @Test
+    fun `background bands follow the visible slots and stay behind candles and inside the plot`() {
+        val tint = Color(0xFF665544)
+        val window = BarWindow(startIndex = 10, visibleBars = 10)
+        val pixels = renderPixels(
+            overlays = emptyList(),
+            window = window,
+            backgroundBands = listOf(BackgroundBand(7, 13, tint), BackgroundBand(18, 60, tint)),
+        )
+        val colors = ChartColors.Dark
+        fun pixel(x: Int, y: Int) = pixels[y * 500 + x]
+
+        assertEquals(tint.toArgb(), pixel(3, 15))
+        assertEquals(tint.toArgb(), pixel(3, 275), "tint reaches the volume area")
+        assertEquals(colors.background.toArgb(), pixel(134, 15), "tint ends at the slot boundary")
+        assertEquals(tint.toArgb(), pixel(442, 15))
+        assertEquals(colors.background.toArgb(), pixel(3, 3), "top padding")
+        assertEquals(colors.background.toArgb(), pixel(3, 299), "time axis")
+        assertEquals(colors.background.toArgb(), pixel(446, 15), "price axis")
+        val candleY = ChartViewport.fit(flatBars(), window).priceToY(100.25, 8f, 270f).toInt()
+        assertEquals(colors.up.toArgb(), pixel(22, candleY), "candle is above the tint")
+    }
+
     // ── Fixtures ──────────────────────────────────────────────────────────────
 
     /** Identical bars so the fitted price range is exactly [99, 101] every run. */
@@ -64,9 +89,15 @@ class LineOverlayRenderTest {
         (0 until n).map { LinePoint(barIndex = it, value = value) }
 
     /** Renders the chart offscreen and returns every pixel as ARGB ints. */
-    private fun renderPixels(overlays: List<LineOverlay>, width: Int = 500, height: Int = 300): IntArray {
+    private fun renderPixels(
+        overlays: List<LineOverlay>,
+        window: BarWindow = BarWindow.initial(60),
+        backgroundBands: List<BackgroundBand> = emptyList(),
+        width: Int = 500,
+        height: Int = 300,
+    ): IntArray {
         val bars = flatBars()
-        val viewport = ChartViewport.fit(bars, BarWindow.initial(bars.size))
+        val viewport = ChartViewport.fit(bars, window)
         val surface = Surface.makeRasterN32Premul(width, height)
         val density = Density(1f)
         val textMeasurer = TextMeasurer(createFontFamilyResolver(), density, LayoutDirection.Ltr)
@@ -84,6 +115,7 @@ class LineOverlayRenderTest {
                 textMeasurer = textMeasurer,
                 title = "TEST",
                 overlays = overlays,
+                backgroundBands = backgroundBands,
             )
         }
         val bitmap = Bitmap().apply { allocPixels(ImageInfo.makeN32Premul(width, height)) }

@@ -32,6 +32,25 @@ fun CandlestickCanvasChart(
     intraday: Boolean = false,
     initialWindow: BarWindow = BarWindow.initial(bars.size),
     crosshairTimeFormatter: ((LocalDateTime) -> String)? = null,
+) = CandlestickCanvasChart(
+    bars, markers, title, modifier, colors, overlays, intraday, initialWindow,
+    backgroundBands = emptyList(),
+    crosshairTimeFormatter = crosshairTimeFormatter,
+)
+
+/** Native candlestick chart with [backgroundBands] painted below the grid and series. */
+@Composable
+fun CandlestickCanvasChart(
+    bars: List<Candle>,
+    markers: List<PriceMarker>,
+    title: String,
+    modifier: Modifier = Modifier,
+    colors: ChartColors = ChartColors.Light,
+    overlays: List<LineOverlay> = emptyList(),
+    intraday: Boolean = false,
+    initialWindow: BarWindow = BarWindow.initial(bars.size),
+    backgroundBands: List<BackgroundBand>,
+    crosshairTimeFormatter: ((LocalDateTime) -> String)? = null,
 ) {
     val textMeasurer = rememberTextMeasurer()
     val defaultTimeFormatter = remember(bars) { defaultCrosshairTimeFormatter(bars) }
@@ -89,7 +108,8 @@ fun CandlestickCanvasChart(
             crosshair,
             overlays,
             intraday,
-            crosshairTimeFormatter ?: defaultTimeFormatter,
+            backgroundBands = backgroundBands,
+            crosshairTimeFormatter = crosshairTimeFormatter ?: defaultTimeFormatter,
         )
     }
 }
