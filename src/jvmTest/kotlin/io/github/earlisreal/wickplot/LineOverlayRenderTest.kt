@@ -52,6 +52,69 @@ class LineOverlayRenderTest {
     }
 
     @Test
+    fun `reserved volume uses its own band and price overlays use the shorter price region`() {
+        val window = BarWindow(startIndex = 10, visibleBars = 10)
+        val overlay = LineOverlay(points = horizontalLine(100.8), color = magenta, strokeWidth = 4f)
+        val overlapped = renderPixels(listOf(overlay), window)
+        val reserved = renderPixels(
+            listOf(overlay), window,
+            appearance = ChartAppearance(reservedVolumeFraction = 0.25f, compactCandles = true),
+        )
+        val viewport = ChartViewport.fit(flatBars(), window)
+        val fullY = viewport.priceToY(100.8, 8f, 270f).toInt()
+        val reservedY = viewport.priceToY(100.8, 8f, 270f * 0.75f).toInt()
+        assertEquals(magenta.toArgb(), overlapped[fullY * 500 + 100])
+        assertEquals(magenta.toArgb(), reserved[reservedY * 500 + 100])
+        assertTrue(overlapped[220 * 500 + 22] != reserved[220 * 500 + 22], "reserved volume starts higher")
+        assertTrue((211 until 278).none { y ->
+            (0 until 444).any { x -> reserved[y * 500 + x] == ChartColors.Dark.up.toArgb() }
+        }, "full-strength candles stay above the volume area")
+    }
+
+    @Test
+    fun `a fill outside the candle range stays in the price region`() {
+        val pixels = renderPixels(
+            emptyList(),
+            window = BarWindow(startIndex = 10, visibleBars = 10),
+            appearance = ChartAppearance(reservedVolumeFraction = 0.25f),
+            markers = listOf(PriceMarker(barIndex = 10, price = 96.0, isBuy = true)),
+            colors = ChartColors.Dark.copy(buyMarker = magenta),
+        )
+        val markerRows = (0 until 300).filter { y ->
+            val pixel = pixels[y * 500 + 22]
+            (pixel ushr 16 and 0xff) > 150 && (pixel and 0xff) > 150 && (pixel ushr 8 and 0xff) < 100
+        }
+        assertTrue(markerRows.isNotEmpty(), "the fill should be visible on its own candle")
+        assertTrue(markerRows.all { it in 8..210 }, "the fill stays above the reserved volume band")
+    }
+
+    @Test
+    fun `hiding the diamond outline keeps its fill and removes the dark edge`() {
+        val window = BarWindow(startIndex = 10, visibleBars = 10)
+        val marker = PriceMarker(barIndex = 10, price = 100.8, isBuy = true)
+        val colors = ChartColors.Dark.copy(buyMarker = magenta)
+        val outlined = renderPixels(emptyList(), window, markers = listOf(marker), colors = colors)
+        val fillOnly = renderPixels(
+            emptyList(), window,
+            appearance = ChartAppearance(showMarkerOutline = false),
+            markers = listOf(marker),
+            colors = colors,
+        )
+
+        val centerY = ChartViewport.fit(flatBars(), window).priceToY(marker.price, 8f, 270f).toInt()
+        val center = centerY * 500 + 22
+        assertEquals(outlined[center], fillOnly[center])
+        assertTrue((centerY - 7..centerY + 7).any { y ->
+            (15..29).any { x ->
+                val index = y * 500 + x
+                val redWithoutOutline = fillOnly[index] ushr 16 and 0xff
+                val redWithOutline = outlined[index] ushr 16 and 0xff
+                redWithoutOutline > 100 && redWithoutOutline > redWithOutline
+            }
+        }, "the borderless fill has no dark stroke at its edge")
+    }
+
+    @Test
     fun `background bands follow the visible slots and stay behind candles and inside the plot`() {
         val tint = Color(0xFF665544)
         val window = BarWindow(startIndex = 10, visibleBars = 10)
@@ -95,6 +158,9 @@ class LineOverlayRenderTest {
         backgroundBands: List<BackgroundBand> = emptyList(),
         width: Int = 500,
         height: Int = 300,
+        appearance: ChartAppearance = ChartAppearance(),
+        markers: List<PriceMarker> = emptyList(),
+        colors: ChartColors = ChartColors.Dark,
     ): IntArray {
         val bars = flatBars()
         val viewport = ChartViewport.fit(bars, window)
@@ -109,13 +175,14 @@ class LineOverlayRenderTest {
         ) {
             drawCandlestickChart(
                 bars = bars,
-                markers = emptyList(),
+                markers = markers,
                 viewport = viewport,
-                colors = ChartColors.Dark,
+                colors = colors,
                 textMeasurer = textMeasurer,
                 title = "TEST",
                 overlays = overlays,
                 backgroundBands = backgroundBands,
+                appearance = appearance,
             )
         }
         val bitmap = Bitmap().apply { allocPixels(ImageInfo.makeN32Premul(width, height)) }

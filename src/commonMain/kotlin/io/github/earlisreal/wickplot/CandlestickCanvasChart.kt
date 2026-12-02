@@ -51,34 +51,52 @@ fun CandlestickCanvasChart(
     initialWindow: BarWindow = BarWindow.initial(bars.size),
     backgroundBands: List<BackgroundBand>,
     crosshairTimeFormatter: ((LocalDateTime) -> String)? = null,
+) = CandlestickCanvasChart(
+    bars, markers, title, modifier, colors, overlays, intraday, initialWindow, backgroundBands,
+    crosshairTimeFormatter, appearance = ChartAppearance(),
+)
+
+/** Native chart with host-selected drawing options. */
+@Composable
+fun CandlestickCanvasChart(
+    bars: List<Candle>,
+    markers: List<PriceMarker>,
+    title: String,
+    modifier: Modifier = Modifier,
+    colors: ChartColors = ChartColors.Light,
+    overlays: List<LineOverlay> = emptyList(),
+    intraday: Boolean = false,
+    initialWindow: BarWindow = BarWindow.initial(bars.size),
+    backgroundBands: List<BackgroundBand> = emptyList(),
+    crosshairTimeFormatter: ((LocalDateTime) -> String)? = null,
+    appearance: ChartAppearance,
 ) {
     val textMeasurer = rememberTextMeasurer()
     val defaultTimeFormatter = remember(bars) { defaultCrosshairTimeFormatter(bars) }
     var window by remember(bars) { mutableStateOf(initialWindow) }
     var crosshair by remember(bars) { mutableStateOf<Offset?>(null) }
 
-    fun plotWidthOf(totalWidthPx: Int, rightAxisPx: Float) = (totalWidthPx - rightAxisPx).coerceAtLeast(1f)
-
     Canvas(
         modifier = modifier
-            .pointerInput(bars) {
+            .pointerInput(bars, appearance) {
                 var panRemainder = 0f
                 detectDragGestures(
                     onDragStart = { panRemainder = 0f },
                 ) { change, drag ->
                     change.consume()
-                    val plotWidth = plotWidthOf(size.width, RIGHT_AXIS_DP.toPx())
+                    val plotWidth = PlotGeometry(size.width.toFloat(), size.height.toFloat(), this, appearance).width
                     val slot = plotWidth / window.visibleBars.coerceAtLeast(1)
                     val (deltaBars, remainder) = accumulatePan(panRemainder, drag.x, slot)
                     panRemainder = remainder
                     if (deltaBars != 0) window = window.pan(deltaBars, bars.size)
                 }
             }
-            .pointerInput(bars) {
+            .pointerInput(bars, appearance) {
                 awaitPointerEventScope {
                     while (true) {
                         val event = awaitPointerEvent()
-                        val plotWidth = plotWidthOf(size.width, RIGHT_AXIS_DP.toPx())
+                        val plot = PlotGeometry(size.width.toFloat(), size.height.toFloat(), this, appearance)
+                        val plotWidth = plot.width
                         when (event.type) {
                             PointerEventType.Scroll -> {
                                 val change = event.changes.first()
@@ -110,6 +128,7 @@ fun CandlestickCanvasChart(
             intraday,
             backgroundBands = backgroundBands,
             crosshairTimeFormatter = crosshairTimeFormatter ?: defaultTimeFormatter,
+            appearance = appearance,
         )
     }
 }

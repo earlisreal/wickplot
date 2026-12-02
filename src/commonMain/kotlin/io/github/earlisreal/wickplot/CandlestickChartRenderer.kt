@@ -17,6 +17,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.datetime.LocalDateTime
 import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.round
 
 // Shared layout metrics so the composable's pointer math and the renderer agree on the plot rect.
@@ -67,22 +69,53 @@ fun DrawScope.drawCandlestickChart(
     intraday: Boolean = false,
     backgroundBands: List<BackgroundBand>,
     crosshairTimeFormatter: ((LocalDateTime) -> String)? = null,
+) = drawCandlestickChart(
+    bars, markers, viewport, colors, textMeasurer, title, crosshair, overlays, intraday, backgroundBands,
+    crosshairTimeFormatter, appearance = ChartAppearance(),
+)
+
+/** Draws the chart with host-selected drawing options. */
+fun DrawScope.drawCandlestickChart(
+    bars: List<Candle>,
+    markers: List<PriceMarker>,
+    viewport: ChartViewport,
+    colors: ChartColors,
+    textMeasurer: TextMeasurer,
+    title: String,
+    crosshair: Offset? = null,
+    overlays: List<LineOverlay> = emptyList(),
+    intraday: Boolean = false,
+    backgroundBands: List<BackgroundBand> = emptyList(),
+    crosshairTimeFormatter: ((LocalDateTime) -> String)? = null,
+    appearance: ChartAppearance,
 ) {
     drawRect(colors.background, size = size)
     if (bars.isEmpty() || viewport.visibleBars <= 0) return
 
-    val rightAxis = RIGHT_AXIS_DP.toPx()
-    val bottomAxis = BOTTOM_AXIS_DP.toPx()
-    val topPad = TOP_PAD_DP.toPx()
+    val plot = PlotGeometry(size.width, size.height, this, appearance)
+    val rightAxis = plot.rightAxis
     val plotLeft = 0f
-    val plotWidth = (size.width - rightAxis).coerceAtLeast(1f)
-    val plotTop = topPad
-    val plotHeight = (size.height - bottomAxis - topPad).coerceAtLeast(1f)
-    val plotBottom = plotTop + plotHeight
-    val volumeHeight = plotHeight * 0.18f
+    val plotWidth = plot.width
+    val plotTop = plot.top
+    val plotHeight = plot.priceHeight
+    val plotBottom = plot.bottom
     val start = viewport.startIndex
     val end = (start + viewport.visibleBars).coerceAtMost(bars.size)
     val slot = viewport.slotWidth(plotWidth)
+    val volumeBarWidth = if (appearance.compactCandles) floor(slot * 0.72f).coerceAtLeast(1f)
+        else (slot * 0.7f).coerceAtLeast(1f)
+    val bodyW = if (appearance.compactCandles) compactCandleBodyWidth(slot, density).toFloat() else volumeBarWidth
+    val wickW = if (appearance.compactCandles) compactCandleWickWidth(density).toFloat()
+        else (slot * 0.12f).coerceIn(1f, 3f)
+    val priceViewport = if (appearance.reservedVolumeFraction > 0f) {
+        viewport.includingFills(markers, start, end)
+    } else viewport
+    fun priceY(price: Double) = priceViewport.priceToY(price, plotTop, plotHeight)
+    fun candleCenter(index: Int): Float {
+        val center = viewport.xCenter(index, plotLeft, plotWidth)
+        if (!appearance.compactCandles || slot < 1f) return center
+        return if (wickW.toInt() % 2 == 0) round(center) else floor(center) + 0.5f
+    }
     for (band in backgroundBands) {
         val first = maxOf(band.startIndex, start)
         val endExclusive = minOf(band.endIndexExclusive, end)
@@ -92,7 +125,7 @@ fun DrawScope.drawCandlestickChart(
             drawRect(
                 band.color,
                 topLeft = Offset(plotLeft + left, plotTop),
-                size = Size(right - left, plotHeight),
+                size = Size(right - left, plot.height),
             )
         }
     }
@@ -101,62 +134,76 @@ fun DrawScope.drawCandlestickChart(
         ?.takeIf { it in bars.indices }
     val resolvedCrosshairTimeFormatter = crosshairTimeFormatter ?: defaultCrosshairTimeFormatter(bars)
 
-    val axisStyle = TextStyle(color = colors.axisText, fontSize = 10.sp)
+    val axisStyle = TextStyle(color = colors.axisText, fontSize = if (appearance.adaptiveTimeAxis) 11.sp else 10.sp)
+    val dateTagStyle = TextStyle(color = colors.background, fontSize = axisStyle.fontSize)
+    val priceTagY = if (crosshair != null && crosshairBar != null &&
+        (appearance.reservedVolumeFraction == 0f || crosshair.y <= plot.priceBottom)) {
+        crosshair.y.coerceIn(plotTop, plot.priceBottom)
+    } else null
+    val priceTag = priceTagY?.let { textMeasurer.measure(fmt2(priceViewport.yToPrice(it, plotTop, plotHeight)), dateTagStyle) }
+    val priceTagHeight = (priceTag?.size?.height ?: 0) + 4.dp.toPx()
 
     // ── Price grid + right-axis labels (TradingView-style "nice" round steps) ──
     val priceTarget = (plotHeight / PRICE_GRID_SPACING_DP.toPx()).toInt().coerceIn(2, 8)
-    val grid = priceGrid(viewport.priceLow, viewport.priceHigh, priceTarget)
+    val grid = priceGrid(priceViewport.priceLow, priceViewport.priceHigh, priceTarget)
     val priceDecimals = axisDecimals(grid.step)
     for (price in grid.values) {
-        val y = viewport.priceToY(price, plotTop, plotHeight)
+        val y = priceY(price)
         drawLine(colors.grid, Offset(plotLeft, y), Offset(plotLeft + plotWidth, y), strokeWidth = 1f)
         val layout = textMeasurer.measure(fmt(price, priceDecimals), axisStyle)
+        if (appearance.adaptiveTimeAxis && priceTagY != null && abs(y - priceTagY) < (layout.size.height + priceTagHeight) / 2f) continue
         drawText(layout, topLeft = Offset(size.width - layout.size.width - 4.dp.toPx(), y - layout.size.height / 2f))
     }
     drawLine(colors.axisLine, Offset(plotLeft + plotWidth, plotTop), Offset(plotLeft + plotWidth, plotBottom), strokeWidth = 1f)
 
-    val bodyW = (slot * 0.7f).coerceAtLeast(1f)
-    val wickW = (slot * 0.12f).coerceIn(1f, 3f)
-
     // ── Vertical grid (background; bars shared with the time-axis labels below) ──
-    val timeTickCount = 4
-    val tickIndices = (0..timeTickCount)
-        .map { start + (end - 1 - start) * it / timeTickCount }
-        .filter { it in start until end }
-        .distinct()
+    val tickIndices = if (appearance.adaptiveTimeAxis) {
+        val labelWidth = textMeasurer.measure(
+            if (intraday && appearance.timeAxisSeconds) "00:00:00" else "00-00", axisStyle,
+        ).size.width + 14.dp.toPx()
+        spacedTimeTicks(bars, start, end, ceil(labelWidth / slot).toInt(), intraday)
+    } else {
+        (0..4).map { start + (end - 1 - start) * it / 4 }
+            .filter { it in start until end }.distinct()
+    }
     for (idx in tickIndices) {
-        val x = viewport.xCenter(idx, plotLeft, plotWidth)
+        val x = candleCenter(idx)
         drawLine(colors.grid, Offset(x, plotTop), Offset(x, plotBottom), strokeWidth = 1f)
     }
 
     // ── Volume (bottom band, semi-transparent, drawn under the candles) ──
     for (i in start until end) {
         val b = bars[i]
-        val x = viewport.xCenter(i, plotLeft, plotWidth)
-        val h = viewport.volumeToHeight(b.volume, volumeHeight)
-        val col = (if (b.close >= b.open) colors.up else colors.down).copy(alpha = 0.35f)
-        drawRect(col, topLeft = Offset(x - bodyW / 2f, plotBottom - h), size = Size(bodyW, h))
+        val x = candleCenter(i)
+        val left = (x - volumeBarWidth / 2f).coerceAtLeast(plotLeft)
+        val right = (x + volumeBarWidth / 2f).coerceAtMost(plotWidth)
+        val h = viewport.volumeToHeight(b.volume, plot.volumeHeight)
+        val col = (if (b.close >= b.open) colors.up else colors.down)
+            .copy(alpha = if (appearance.reservedVolumeFraction > 0f) 0.5f else 0.35f)
+        drawRect(col, topLeft = Offset(left, plotBottom - h), size = Size(right - left, h))
     }
 
     // ── Candles ──
     for (i in start until end) {
         val b = bars[i]
-        val x = viewport.xCenter(i, plotLeft, plotWidth)
+        val x = candleCenter(i)
+        val left = (x - bodyW / 2f).coerceAtLeast(plotLeft)
+        val right = (x + bodyW / 2f).coerceAtMost(plotWidth)
         val col = if (b.close >= b.open) colors.up else colors.down
         drawLine(
             col,
-            Offset(x, viewport.priceToY(b.high, plotTop, plotHeight)),
-            Offset(x, viewport.priceToY(b.low, plotTop, plotHeight)),
+            Offset(x, priceY(b.high)),
+            Offset(x, priceY(b.low)),
             strokeWidth = wickW,
         )
-        val top = viewport.priceToY(maxOf(b.open, b.close), plotTop, plotHeight)
-        val bot = viewport.priceToY(minOf(b.open, b.close), plotTop, plotHeight)
-        drawRect(col, topLeft = Offset(x - bodyW / 2f, top), size = Size(bodyW, (bot - top).coerceAtLeast(1f)))
+        val top = priceY(maxOf(b.open, b.close))
+        val bot = priceY(minOf(b.open, b.close))
+        drawRect(col, topLeft = Offset(left, top), size = Size(right - left, (bot - top).coerceAtLeast(1f)))
     }
 
     // ── Line overlays (clipped to the plot so they never paint over the axis) ──
     if (overlays.isNotEmpty()) {
-        clipRect(left = plotLeft, top = plotTop, right = plotLeft + plotWidth, bottom = plotBottom) {
+        clipRect(left = plotLeft, top = plotTop, right = plotLeft + plotWidth, bottom = plot.priceBottom) {
             for (overlay in overlays) {
                 val col = overlay.color ?: colors.overlay
                 var prev: LinePoint? = null
@@ -165,8 +212,8 @@ fun DrawScope.drawCandlestickChart(
                     if (a != null && (a.barIndex in start until end || p.barIndex in start until end)) {
                         drawLine(
                             col,
-                            Offset(viewport.xCenter(a.barIndex, plotLeft, plotWidth), viewport.priceToY(a.value, plotTop, plotHeight)),
-                            Offset(viewport.xCenter(p.barIndex, plotLeft, plotWidth), viewport.priceToY(p.value, plotTop, plotHeight)),
+                            Offset(candleCenter(a.barIndex), priceY(a.value)),
+                            Offset(candleCenter(p.barIndex), priceY(p.value)),
                             strokeWidth = overlay.strokeWidth,
                         )
                     }
@@ -177,20 +224,13 @@ fun DrawScope.drawCandlestickChart(
     }
 
     // ── Time axis labels (aligned with the vertical grid; HH:MM intraday, MM-DD daily/weekly) ──
-    val dateTagStyle = TextStyle(color = colors.background, fontSize = 10.sp)
     val dateTagPadX = 4.dp.toPx()
     val dateTagPadY = 2.dp.toPx()
     val axisLabelY = plotBottom + 3.dp.toPx()
-    for (idx in tickIndices) {
-        val x = viewport.xCenter(idx, plotLeft, plotWidth)
-        val layout = textMeasurer.measure(timeLabel(bars[idx].timestamp, intraday), axisStyle)
-        val lx = (x - layout.size.width / 2f).coerceIn(0f, plotWidth - layout.size.width)
-        drawText(layout, topLeft = Offset(lx, axisLabelY))
-    }
 
     // ── Cursor date tag (aligned with the snapped crosshair candle) ──
-    if (crosshairBar != null) {
-        val x = viewport.xCenter(crosshairBar, plotLeft, plotWidth)
+    val dateTagRange = if (crosshairBar != null) {
+        val x = candleCenter(crosshairBar)
         val rawText = resolvedCrosshairTimeFormatter(bars[crosshairBar].timestamp).replace('\n', ' ')
         val maxTextWidth = (plotWidth - dateTagPadX * 2f).toInt().coerceAtLeast(1)
         val text = fitSingleLine(rawText, textMeasurer, dateTagStyle, maxTextWidth)
@@ -208,34 +248,43 @@ fun DrawScope.drawCandlestickChart(
         clipRect(left = tagX, top = tagY, right = tagX + tagW, bottom = tagY + tagH) {
             drawText(layout, topLeft = Offset(tagX + dateTagPadX, tagY + dateTagPadY))
         }
+        tagX..(tagX + tagW)
+    } else null
+
+    for (idx in tickIndices) {
+        val x = candleCenter(idx)
+        val layout = textMeasurer.measure(timeLabel(bars[idx].timestamp, intraday, appearance.timeAxisSeconds), axisStyle)
+        if (layout.size.width > plotWidth) continue
+        val lx = (x - layout.size.width / 2f).coerceIn(0f, plotWidth - layout.size.width)
+        if (dateTagRange != null && lx < dateTagRange.endInclusive && lx + layout.size.width > dateTagRange.start) continue
+        drawText(layout, topLeft = Offset(lx, axisLabelY))
     }
 
     // ── Trade markers (exact-price diamonds) ──
     val r = 6.dp.toPx()
     for (mk in markers) {
-        if (mk.barIndex !in start until end) continue
-        val x = viewport.xCenter(mk.barIndex, plotLeft, plotWidth)
-        val y = viewport.priceToY(mk.price, plotTop, plotHeight)
+        if (mk.barIndex !in start until end || !mk.price.isFinite()) continue
+        val x = candleCenter(mk.barIndex)
+        val y = priceY(mk.price)
         val path = Path().apply {
             moveTo(x, y - r); lineTo(x + r, y); lineTo(x, y + r); lineTo(x - r, y); close()
         }
         drawPath(path, (if (mk.isBuy) colors.buyMarker else colors.sellMarker).copy(alpha = MARKER_ALPHA))
-        drawPath(path, Color(0x8C000000), style = Stroke(width = 1f))
+        if (appearance.showMarkerOutline) {
+            drawPath(path, Color(0x8C000000), style = Stroke(width = 1f))
+        }
     }
 
     // ── Crosshair + price tag (vertical snaps to the nearest bar; the price line floats with the cursor) ──
     if (crosshair != null && crosshairBar != null) {
-        val x = viewport.xCenter(crosshairBar, plotLeft, plotWidth)
-        val y = crosshair.y.coerceIn(plotTop, plotBottom)
-        val price = viewport.yToPrice(y, plotTop, plotHeight)
+        val x = candleCenter(crosshairBar)
         val dash = PathEffect.dashPathEffect(floatArrayOf(4f, 4f))
         drawLine(colors.crosshair, Offset(x, plotTop), Offset(x, plotBottom), strokeWidth = 1f, pathEffect = dash)
-        drawLine(colors.crosshair, Offset(plotLeft, y), Offset(plotLeft + plotWidth, y), strokeWidth = 1f, pathEffect = dash)
-        val tagStyle = TextStyle(color = colors.background, fontSize = 10.sp)
-        val tag = textMeasurer.measure(fmt2(price), tagStyle)
-        val tagH = tag.size.height + 4.dp.toPx()
-        drawRect(colors.crosshair, topLeft = Offset(plotLeft + plotWidth, y - tagH / 2f), size = Size(rightAxis, tagH))
-        drawText(tag, topLeft = Offset(plotLeft + plotWidth + 4.dp.toPx(), y - tag.size.height / 2f))
+        if (priceTagY != null && priceTag != null) {
+            drawLine(colors.crosshair, Offset(plotLeft, priceTagY), Offset(plotLeft + plotWidth, priceTagY), strokeWidth = 1f, pathEffect = dash)
+            drawRect(colors.crosshair, topLeft = Offset(plotLeft + plotWidth, priceTagY - priceTagHeight / 2f), size = Size(rightAxis, priceTagHeight))
+            drawText(priceTag, topLeft = Offset(plotLeft + plotWidth + 4.dp.toPx(), priceTagY - priceTag.size.height / 2f))
+        }
     }
 
     val legendEntries = crosshairBar?.let { overlayLegendEntries(overlays, it) } ?: emptyList()
@@ -309,8 +358,53 @@ private fun fitSingleLine(text: String, tm: TextMeasurer, style: TextStyle, maxW
     return "…"
 }
 
-private fun timeLabel(ts: LocalDateTime, intraday: Boolean): String =
-    if (intraday) "${pad2(ts.hour)}:${pad2(ts.minute)}" else ts.date.toString().substring(5) // MM-DD
+private fun timeLabel(ts: LocalDateTime, intraday: Boolean, seconds: Boolean): String {
+    if (!intraday) return ts.date.toString().substring(5)
+    val minutes = "${pad2(ts.hour)}:${pad2(ts.minute)}"
+    return if (seconds) "$minutes:${pad2(ts.second)}" else minutes
+}
+
+private fun ChartViewport.includingFills(markers: List<PriceMarker>, start: Int, end: Int): ChartViewport {
+    var low = priceLow
+    var high = priceHigh
+    for (marker in markers) {
+        if (marker.barIndex !in start until end || !marker.price.isFinite()) continue
+        low = minOf(low, marker.price)
+        high = maxOf(high, marker.price)
+    }
+    if (low == priceLow && high == priceHigh) return this
+    val pad = (high - low) * 0.06
+    return copy(
+        priceLow = if (low < priceLow) low - pad else low,
+        priceHigh = if (high > priceHigh) high + pad else high,
+    )
+}
+
+internal fun spacedTimeTicks(
+    bars: List<Candle>,
+    start: Int,
+    end: Int,
+    minSpacing: Int,
+    intraday: Boolean,
+): List<Int> {
+    val ticks = mutableListOf<Int>()
+    val candidates = (start until end).sortedByDescending { index ->
+        val timestamp = bars[index].timestamp
+        when {
+            index > 0 && timestamp.month != bars[index - 1].timestamp.month -> 4
+            intraday && timestamp.second == 0 && timestamp.minute == 0 -> 3
+            intraday && timestamp.second == 0 && timestamp.minute % 5 == 0 -> 2
+            intraday && timestamp.second == 0 -> 1
+            else -> 0
+        }
+    }
+    // Leave extra room at the edges, where labels have to move inward to fit.
+    val spacing = (minSpacing * 1.5).toInt().coerceAtLeast(1)
+    for (candidate in candidates) {
+        if (ticks.none { abs(it - candidate) < spacing }) ticks.add(candidate)
+    }
+    return ticks.sorted()
+}
 
 private fun pad2(n: Int): String = n.toString().padStart(2, '0')
 

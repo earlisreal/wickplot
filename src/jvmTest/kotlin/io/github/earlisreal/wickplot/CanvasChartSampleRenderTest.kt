@@ -2,6 +2,7 @@ package io.github.earlisreal.wickplot
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asComposeCanvas
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -9,6 +10,8 @@ import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.font.createFontFamilyResolver
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
+import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.LocalTime
 import org.jetbrains.skia.EncodedImageFormat
 import org.jetbrains.skia.Surface
 import java.io.File
@@ -126,6 +129,41 @@ class CanvasChartSampleRenderTest {
         File(outDir, "banner-hero-light.png").writeBytes(hero)
 
         assertTrue(hero.size > 1000, "banner hero PNG should have real content")
+    }
+
+    @Test
+    fun `render reserved volume at normal and dense zoom`() {
+        val minuteBars = minuteSampleBars()
+        val tenSecondBars = minuteBars.mapIndexed { index, bar ->
+            bar.copy(timestamp = LocalDateTime(bar.timestamp.date, LocalTime(9, 15 + index / 6, index % 6 * 10)))
+        }
+        val outDir = File("build/samples").apply { mkdirs() }
+        for ((suffix, bars) in listOf("1m" to minuteBars, "10s" to tenSecondBars)) {
+            val window = BarWindow.initial(bars.size, maxBars = if (suffix == "1m") 80 else 160)
+            val viewport = ChartViewport.fit(bars, window)
+            val fillIndex = window.startIndex + 20
+            val markers = listOf(PriceMarker(fillIndex, bars[fillIndex].low, true))
+            for ((theme, base) in listOf("light" to ChartColors.Light, "dark" to ChartColors.Dark)) {
+                val colors = base.copy(up = Color(0xFF089981), down = Color(0xFFF23645))
+                val png = renderPng(if (suffix == "1m") 960 else 320, 300, scale = if (theme == "light") 1f else 1.25f) {
+                    drawCandlestickChart(
+                        bars, markers, viewport, colors, it, "ACME · $suffix",
+                        crosshair = Offset(190f, 95f),
+                        overlays = listOf(LineOverlay(vwapLineFor(bars), label = "VWAP")),
+                        intraday = true,
+                        appearance = ChartAppearance(
+                            reservedVolumeFraction = 0.25f,
+                            compactCandles = true,
+                            adaptiveTimeAxis = true,
+                            timeAxisSeconds = suffix == "10s",
+                            showMarkerOutline = false,
+                        ),
+                    )
+                }
+                File(outDir, "sample-reserved-$suffix-$theme.png").writeBytes(png)
+                assertTrue(png.size > 1000)
+            }
+        }
     }
 
     private fun renderPng(width: Int, height: Int, scale: Float, block: DrawScope.(TextMeasurer) -> Unit): ByteArray {

@@ -9,6 +9,20 @@ class CandlestickChartMathTest {
     private fun bar(o: Double, h: Double, l: Double, c: Double, v: Long) =
         OhlcvCandle(LocalDateTime(2026, 1, 1, 0, 0), o, h, l, c, v)
 
+    @Test
+    fun `compact candle bodies match the reference chart at measured zoom levels`() {
+        assertEquals(5, compactCandleBodyWidth(slotWidth = 6.4f, pixelRatio = 1f))
+        assertEquals(3, compactCandleBodyWidth(slotWidth = 3.2f, pixelRatio = 1f))
+        assertEquals(3, compactCandleBodyWidth(slotWidth = 4f, pixelRatio = 1.25f))
+        assertEquals(10, compactCandleBodyWidth(slotWidth = 12.8f, pixelRatio = 2f))
+        assertEquals(1, compactCandleBodyWidth(slotWidth = 0.8f, pixelRatio = 1f))
+    }
+
+    @Test
+    fun `compact 10 second candle width matches eTape with 147 bars in a 904 pixel plot`() {
+        assertEquals(5, compactCandleBodyWidth(slotWidth = 904f / 147, pixelRatio = 1f))
+    }
+
     // ── BarWindow ────────────────────────────────────────────────────────────
 
     @Test
