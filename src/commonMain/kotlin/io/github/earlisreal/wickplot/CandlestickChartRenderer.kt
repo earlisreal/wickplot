@@ -9,10 +9,13 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.datetime.LocalDateTime
@@ -22,9 +25,9 @@ import kotlin.math.floor
 import kotlin.math.round
 
 // Shared layout metrics so the composable's pointer math and the renderer agree on the plot rect.
-internal val RIGHT_AXIS_DP = 56.dp
-internal val BOTTOM_AXIS_DP = 22.dp
-internal val TOP_PAD_DP = 8.dp
+private val PRICE_AXIS_INSET = 4.dp
+private val BOTTOM_AXIS_DP = 22.dp
+private val TOP_PAD_DP = 8.dp
 
 // Target vertical gap between horizontal price gridlines; the actual line count adapts to plot height.
 private val PRICE_GRID_SPACING_DP = 56.dp
@@ -89,16 +92,39 @@ fun DrawScope.drawCandlestickChart(
     crosshairTimeFormatter: ((LocalDateTime) -> String)? = null,
     appearance: ChartAppearance,
 ) {
+    val layout = layoutCandlestickChart(
+        size, viewport, markers, bars.size, appearance, textMeasurer,
+        reserveCrosshairPrice = crosshair != null,
+    )
+    drawCandlestickChart(
+        bars, markers, viewport, colors, textMeasurer, title, crosshair, overlays, intraday,
+        backgroundBands, crosshairTimeFormatter, appearance, layout,
+    )
+}
+
+internal fun DrawScope.drawCandlestickChart(
+    bars: List<Candle>,
+    markers: List<PriceMarker>,
+    viewport: ChartViewport,
+    colors: ChartColors,
+    textMeasurer: TextMeasurer,
+    title: String,
+    crosshair: Offset?,
+    overlays: List<LineOverlay>,
+    intraday: Boolean,
+    backgroundBands: List<BackgroundBand>,
+    crosshairTimeFormatter: ((LocalDateTime) -> String)?,
+    appearance: ChartAppearance,
+    layout: CandlestickChartLayout,
+) {
     drawRect(colors.background, size = size)
     if (bars.isEmpty() || viewport.visibleBars <= 0) return
 
-    val plot = PlotGeometry(size.width, size.height, this, appearance)
-    val rightAxis = plot.rightAxis
     val plotLeft = 0f
-    val plotWidth = plot.width
-    val plotTop = plot.top
-    val plotHeight = plot.priceHeight
-    val plotBottom = plot.bottom
+    val plotWidth = layout.plotWidth
+    val plotTop = layout.top
+    val plotHeight = layout.priceHeight
+    val plotBottom = layout.bottom
     val start = viewport.startIndex
     val end = (start + viewport.visibleBars).coerceAtMost(bars.size)
     val slot = viewport.slotWidth(plotWidth)
@@ -107,9 +133,7 @@ fun DrawScope.drawCandlestickChart(
     val bodyW = if (appearance.compactCandles) compactCandleBodyWidth(slot, density).toFloat() else volumeBarWidth
     val wickW = if (appearance.compactCandles) compactCandleWickWidth(density).toFloat()
         else (slot * 0.12f).coerceIn(1f, 3f)
-    val priceViewport = if (appearance.reservedVolumeFraction > 0f) {
-        viewport.includingFills(markers, start, end)
-    } else viewport
+    val priceViewport = layout.priceViewport
     fun priceY(price: Double) = priceViewport.priceToY(price, plotTop, plotHeight)
     fun candleCenter(index: Int): Float {
         val center = viewport.xCenter(index, plotLeft, plotWidth)
@@ -125,34 +149,40 @@ fun DrawScope.drawCandlestickChart(
             drawRect(
                 band.color,
                 topLeft = Offset(plotLeft + left, plotTop),
-                size = Size(right - left, plot.height),
+                size = Size(right - left, layout.height),
             )
         }
     }
     val crosshairBar = crosshair
+        ?.takeIf { it.x in plotLeft..plotWidth }
         ?.let { viewport.barIndexAt(it.x, plotLeft, plotWidth) }
         ?.takeIf { it in bars.indices }
     val resolvedCrosshairTimeFormatter = crosshairTimeFormatter ?: defaultCrosshairTimeFormatter(bars)
 
-    val axisStyle = TextStyle(color = colors.axisText, fontSize = if (appearance.adaptiveTimeAxis) 11.sp else 10.sp)
+    val axisStyle = layout.axisStyle.copy(color = colors.axisText)
     val dateTagStyle = TextStyle(color = colors.background, fontSize = axisStyle.fontSize)
     val priceTagY = if (crosshair != null && crosshairBar != null &&
-        (appearance.reservedVolumeFraction == 0f || crosshair.y <= plot.priceBottom)) {
-        crosshair.y.coerceIn(plotTop, plot.priceBottom)
+        (appearance.reservedVolumeFraction == 0f || crosshair.y <= layout.priceBottom)) {
+        crosshair.y.coerceIn(plotTop, layout.priceBottom)
     } else null
-    val priceTag = priceTagY?.let { textMeasurer.measure(fmt2(priceViewport.yToPrice(it, plotTop, plotHeight)), dateTagStyle) }
+    val priceTag = priceTagY?.let {
+        textMeasurer.measure(fmt2(priceViewport.yToPrice(it, plotTop, plotHeight)), layout.priceTagStyle)
+    }?.takeIf(layout::fitsPriceLabel)
     val priceTagHeight = (priceTag?.size?.height ?: 0) + 4.dp.toPx()
 
     // ── Price grid + right-axis labels (TradingView-style "nice" round steps) ──
-    val priceTarget = (plotHeight / PRICE_GRID_SPACING_DP.toPx()).toInt().coerceIn(2, 8)
-    val grid = priceGrid(priceViewport.priceLow, priceViewport.priceHigh, priceTarget)
-    val priceDecimals = axisDecimals(grid.step)
-    for (price in grid.values) {
+    for ((price, label) in layout.priceLabels) {
         val y = priceY(price)
         drawLine(colors.grid, Offset(plotLeft, y), Offset(plotLeft + plotWidth, y), strokeWidth = 1f)
-        val layout = textMeasurer.measure(fmt(price, priceDecimals), axisStyle)
-        if (appearance.adaptiveTimeAxis && priceTagY != null && abs(y - priceTagY) < (layout.size.height + priceTagHeight) / 2f) continue
-        drawText(layout, topLeft = Offset(size.width - layout.size.width - 4.dp.toPx(), y - layout.size.height / 2f))
+        if (!layout.fitsPriceLabel(label)) continue
+        if (appearance.adaptiveTimeAxis && priceTag != null &&
+            abs(y - priceTagY) < (label.size.height + priceTagHeight) / 2f
+        ) continue
+        drawText(
+            label,
+            color = colors.axisText,
+            topLeft = Offset(size.width - label.size.width - layout.axisInset, y - label.size.height / 2f),
+        )
     }
     drawLine(colors.axisLine, Offset(plotLeft + plotWidth, plotTop), Offset(plotLeft + plotWidth, plotBottom), strokeWidth = 1f)
 
@@ -177,7 +207,7 @@ fun DrawScope.drawCandlestickChart(
         val x = candleCenter(i)
         val left = (x - volumeBarWidth / 2f).coerceAtLeast(plotLeft)
         val right = (x + volumeBarWidth / 2f).coerceAtMost(plotWidth)
-        val h = viewport.volumeToHeight(b.volume, plot.volumeHeight)
+        val h = viewport.volumeToHeight(b.volume, layout.volumeHeight)
         val col = (if (b.close >= b.open) colors.up else colors.down)
             .copy(alpha = if (appearance.reservedVolumeFraction > 0f) 0.5f else 0.35f)
         drawRect(col, topLeft = Offset(left, plotBottom - h), size = Size(right - left, h))
@@ -203,7 +233,7 @@ fun DrawScope.drawCandlestickChart(
 
     // ── Line overlays (clipped to the plot so they never paint over the axis) ──
     if (overlays.isNotEmpty()) {
-        clipRect(left = plotLeft, top = plotTop, right = plotLeft + plotWidth, bottom = plot.priceBottom) {
+        clipRect(left = plotLeft, top = plotTop, right = plotLeft + plotWidth, bottom = layout.priceBottom) {
             for (overlay in overlays) {
                 val col = overlay.color ?: colors.overlay
                 var prev: LinePoint? = null
@@ -282,8 +312,12 @@ fun DrawScope.drawCandlestickChart(
         drawLine(colors.crosshair, Offset(x, plotTop), Offset(x, plotBottom), strokeWidth = 1f, pathEffect = dash)
         if (priceTagY != null && priceTag != null) {
             drawLine(colors.crosshair, Offset(plotLeft, priceTagY), Offset(plotLeft + plotWidth, priceTagY), strokeWidth = 1f, pathEffect = dash)
-            drawRect(colors.crosshair, topLeft = Offset(plotLeft + plotWidth, priceTagY - priceTagHeight / 2f), size = Size(rightAxis, priceTagHeight))
-            drawText(priceTag, topLeft = Offset(plotLeft + plotWidth + 4.dp.toPx(), priceTagY - priceTag.size.height / 2f))
+            drawRect(colors.crosshair, topLeft = Offset(plotLeft + plotWidth, priceTagY - priceTagHeight / 2f), size = Size(layout.rightAxis, priceTagHeight))
+            drawText(
+                priceTag,
+                color = colors.background,
+                topLeft = Offset(size.width - priceTag.size.width - layout.axisInset, priceTagY - priceTag.size.height / 2f),
+            )
         }
     }
 
@@ -362,6 +396,62 @@ private fun timeLabel(ts: LocalDateTime, intraday: Boolean, seconds: Boolean): S
     if (!intraday) return ts.date.toString().substring(5)
     val minutes = "${pad2(ts.hour)}:${pad2(ts.minute)}"
     return if (seconds) "$minutes:${pad2(ts.second)}" else minutes
+}
+
+internal class CandlestickChartLayout(
+    size: Size,
+    density: Density,
+    appearance: ChartAppearance,
+    val priceViewport: ChartViewport,
+    textMeasurer: TextMeasurer,
+    reserveCrosshairPrice: Boolean,
+) {
+    val top = with(density) { TOP_PAD_DP.toPx() }
+    val height = with(density) { (size.height - BOTTOM_AXIS_DP.toPx() - top).coerceAtLeast(1f) }
+    val bottom = top + height
+    val volumeHeight = height * (appearance.reservedVolumeFraction.takeIf { it > 0f } ?: 0.18f)
+    val priceHeight = height * (1f - appearance.reservedVolumeFraction)
+    val priceBottom = top + priceHeight
+
+    val axisStyle = TextStyle(fontSize = if (appearance.adaptiveTimeAxis) 11.sp else 10.sp)
+    // Equal-width digits make the longest possible cursor label measurable from the price bounds.
+    val priceTagStyle = axisStyle.copy(fontFamily = FontFamily.Monospace)
+    val axisInset = with(density) { PRICE_AXIS_INSET.toPx() }
+    private val priceTarget = with(density) {
+        (priceHeight / PRICE_GRID_SPACING_DP.toPx()).toInt().coerceIn(2, 8)
+    }
+    val priceLabels: List<Pair<Double, TextLayoutResult>> =
+        priceGrid(priceViewport.priceLow, priceViewport.priceHigh, priceTarget).let { grid ->
+            val decimals = axisDecimals(grid.step)
+            grid.values.map { price -> price to textMeasurer.measure(fmt(price, decimals), axisStyle) }
+        }
+
+    private val cursorLabelWidth = if (reserveCrosshairPrice) {
+        listOf(top, priceBottom).maxOf { y ->
+            val price = priceViewport.yToPrice(y, top, priceHeight)
+            textMeasurer.measure(fmt2(price), priceTagStyle).size.width
+        }
+    } else 0
+    val rightAxis = (maxOf(priceLabels.maxOf { it.second.size.width }, cursorLabelWidth) + 2 * axisInset)
+        .coerceAtMost((size.width - 1f).coerceAtLeast(0f))
+    val plotWidth = (size.width - rightAxis).coerceAtLeast(1f)
+
+    fun fitsPriceLabel(label: TextLayoutResult): Boolean = label.size.width + 2 * axisInset <= rightAxis
+}
+
+internal fun Density.layoutCandlestickChart(
+    size: Size,
+    viewport: ChartViewport,
+    markers: List<PriceMarker>,
+    barCount: Int,
+    appearance: ChartAppearance,
+    textMeasurer: TextMeasurer,
+    reserveCrosshairPrice: Boolean,
+): CandlestickChartLayout {
+    val priceViewport = if (appearance.reservedVolumeFraction > 0f) {
+        viewport.includingFills(markers, viewport.startIndex, (viewport.startIndex + viewport.visibleBars).coerceAtMost(barCount))
+    } else viewport
+    return CandlestickChartLayout(size, this, appearance, priceViewport, textMeasurer, reserveCrosshairPrice)
 }
 
 private fun ChartViewport.includingFills(markers: List<PriceMarker>, start: Int, end: Int): ChartViewport {

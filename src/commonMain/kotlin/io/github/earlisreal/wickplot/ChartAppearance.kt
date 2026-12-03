@@ -1,7 +1,5 @@
 package io.github.earlisreal.wickplot
 
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.dp
 import kotlin.math.PI
 import kotlin.math.atan
 import kotlin.math.floor
@@ -17,17 +15,6 @@ data class ChartAppearance(
     init {
         require(reservedVolumeFraction in 0f..0.5f)
     }
-}
-
-internal class PlotGeometry(totalWidth: Float, totalHeight: Float, density: Density, appearance: ChartAppearance) {
-    val rightAxis = with(density) { RIGHT_AXIS_DP.toPx() }
-    val width = (totalWidth - rightAxis).coerceAtLeast(1f)
-    val top = with(density) { TOP_PAD_DP.toPx() }
-    val height = with(density) { (totalHeight - BOTTOM_AXIS_DP.toPx() - top).coerceAtLeast(1f) }
-    val bottom = top + height
-    val volumeHeight = height * (appearance.reservedVolumeFraction.takeIf { it > 0f } ?: 0.18f)
-    val priceHeight = height * (1f - appearance.reservedVolumeFraction)
-    val priceBottom = top + priceHeight
 }
 
 internal fun compactCandleWickWidth(pixelRatio: Float): Int = floor(pixelRatio).toInt().coerceAtLeast(1)

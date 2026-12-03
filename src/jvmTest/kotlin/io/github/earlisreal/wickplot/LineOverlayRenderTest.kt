@@ -16,6 +16,7 @@ import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.ImageInfo
 import org.jetbrains.skia.Surface
 import kotlin.test.Test
+import kotlin.math.ceil
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
@@ -124,17 +125,55 @@ class LineOverlayRenderTest {
             backgroundBands = listOf(BackgroundBand(7, 13, tint), BackgroundBand(18, 60, tint)),
         )
         val colors = ChartColors.Dark
+        val viewport = ChartViewport.fit(flatBars(), window)
+        val plotWidth = chartLayout(viewport).plotWidth
+        val slotBoundary = ceil(viewport.slotWidth(plotWidth) * 3).toInt()
         fun pixel(x: Int, y: Int) = pixels[y * 500 + x]
 
         assertEquals(tint.toArgb(), pixel(3, 15))
         assertEquals(tint.toArgb(), pixel(3, 275), "tint reaches the volume area")
-        assertEquals(colors.background.toArgb(), pixel(134, 15), "tint ends at the slot boundary")
-        assertEquals(tint.toArgb(), pixel(442, 15))
+        assertEquals(colors.background.toArgb(), pixel(slotBoundary + 1, 15), "tint ends at the slot boundary")
+        assertEquals(tint.toArgb(), pixel(plotWidth.toInt() - 2, 15))
         assertEquals(colors.background.toArgb(), pixel(3, 3), "top padding")
         assertEquals(colors.background.toArgb(), pixel(3, 299), "time axis")
-        assertEquals(colors.background.toArgb(), pixel(446, 15), "price axis")
+        assertEquals(colors.background.toArgb(), pixel(plotWidth.toInt() + 2, 15), "price axis")
         val candleY = ChartViewport.fit(flatBars(), window).priceToY(100.25, 8f, 270f).toInt()
         assertEquals(colors.up.toArgb(), pixel(22, candleY), "candle is above the tint")
+    }
+
+    @Test
+    fun `print axis fits tight labels and expands to fit long fractional prices`() {
+        val viewport = ChartViewport.fit(flatBars(), BarWindow.initial(60))
+        val short = chartLayout(viewport)
+        val long = chartLayout(viewport.copy(priceLow = 99_999.0001, priceHigh = 99_999.0009))
+        assertTrue(short.rightAxis < 56f)
+        assertTrue(long.rightAxis > short.rightAxis)
+        for (layout in listOf(short, long)) {
+            assertEquals(
+                layout.priceLabels.maxOf { it.second.size.width } + 2 * layout.axisInset,
+                layout.rightAxis,
+            )
+        }
+    }
+
+    @Test
+    fun `interactive axis has room for signed prices rounded across a digit boundary`() {
+        val viewport = ChartViewport.fit(flatBars(), BarWindow.initial(60))
+            .copy(priceLow = -99_999.999, priceHigh = 99_999.999)
+        val printed = chartLayout(viewport)
+        val interactive = chartLayout(viewport, reserveCrosshairPrice = true)
+        val text = TextMeasurer(createFontFamilyResolver(), Density(1f), LayoutDirection.Ltr)
+        val widestCursor = text.measure("-100000.00", interactive.priceTagStyle)
+        assertTrue(interactive.rightAxis > printed.rightAxis)
+        assertTrue(interactive.fitsPriceLabel(widestCursor))
+    }
+
+    private fun chartLayout(viewport: ChartViewport, reserveCrosshairPrice: Boolean = false): CandlestickChartLayout {
+        val density = Density(1f)
+        val text = TextMeasurer(createFontFamilyResolver(), density, LayoutDirection.Ltr)
+        return density.layoutCandlestickChart(
+            Size(500f, 300f), viewport, emptyList(), 60, ChartAppearance(), text, reserveCrosshairPrice,
+        )
     }
 
     // ── Fixtures ──────────────────────────────────────────────────────────────

@@ -3,6 +3,7 @@ package io.github.earlisreal.wickplot
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -11,7 +12,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.toSize
 import kotlinx.datetime.LocalDateTime
 
 /**
@@ -76,38 +81,49 @@ fun CandlestickCanvasChart(
     var window by remember(bars) { mutableStateOf(initialWindow) }
     var crosshair by remember(bars) { mutableStateOf<Offset?>(null) }
 
+    val density = LocalDensity.current
+    var chartSize by remember { mutableStateOf(IntSize.Zero) }
+    val viewport by remember(bars) { derivedStateOf { ChartViewport.fit(bars, window) } }
+    val layout by remember(bars, markers, appearance, density, textMeasurer) {
+        derivedStateOf {
+            density.layoutCandlestickChart(
+                chartSize.toSize(), viewport, markers, bars.size, appearance, textMeasurer,
+                reserveCrosshairPrice = true,
+            )
+        }
+    }
+
     Canvas(
         modifier = modifier
-            .pointerInput(bars, appearance) {
+            .onSizeChanged { chartSize = it }
+            .pointerInput(bars, markers, appearance, density, textMeasurer) {
                 var panRemainder = 0f
                 detectDragGestures(
                     onDragStart = { panRemainder = 0f },
                 ) { change, drag ->
                     change.consume()
-                    val plotWidth = PlotGeometry(size.width.toFloat(), size.height.toFloat(), this, appearance).width
+                    val plotWidth = layout.plotWidth
                     val slot = plotWidth / window.visibleBars.coerceAtLeast(1)
                     val (deltaBars, remainder) = accumulatePan(panRemainder, drag.x, slot)
                     panRemainder = remainder
                     if (deltaBars != 0) window = window.pan(deltaBars, bars.size)
                 }
             }
-            .pointerInput(bars, appearance) {
+            .pointerInput(bars, markers, appearance, density, textMeasurer) {
                 awaitPointerEventScope {
                     while (true) {
                         val event = awaitPointerEvent()
-                        val plot = PlotGeometry(size.width.toFloat(), size.height.toFloat(), this, appearance)
-                        val plotWidth = plot.width
                         when (event.type) {
                             PointerEventType.Scroll -> {
                                 val change = event.changes.first()
-                                val focus = (change.position.x / plotWidth).coerceIn(0f, 1f).toDouble()
+                                val focus = (change.position.x / layout.plotWidth).coerceIn(0f, 1f).toDouble()
                                 val factor = if (change.scrollDelta.y > 0f) 1.15 else 0.87 // scroll down = zoom out
                                 window = window.zoom(factor, focus, bars.size)
                                 change.consume()
                             }
                             PointerEventType.Move -> {
                                 val pos = event.changes.first().position
-                                crosshair = if (bars.isNotEmpty() && pos.x in 0f..plotWidth) pos else null
+                                crosshair = if (bars.isNotEmpty() && pos.x in 0f..layout.plotWidth) pos else null
                             }
                             PointerEventType.Exit -> crosshair = null
                         }
@@ -115,7 +131,6 @@ fun CandlestickCanvasChart(
                 }
             },
     ) {
-        val viewport = ChartViewport.fit(bars, window)
         drawCandlestickChart(
             bars,
             markers,
@@ -129,6 +144,7 @@ fun CandlestickCanvasChart(
             backgroundBands = backgroundBands,
             crosshairTimeFormatter = crosshairTimeFormatter ?: defaultTimeFormatter,
             appearance = appearance,
+            layout = layout,
         )
     }
 }
