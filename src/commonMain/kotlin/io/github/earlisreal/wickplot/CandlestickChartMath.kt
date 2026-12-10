@@ -115,7 +115,7 @@ data class ChartViewport(
             val span = high - low
             val pad = when {
                 span > 0.0 -> span * padFraction
-                high != 0.0 -> high * 0.01
+                high != 0.0 -> abs(high) * 0.01
                 else -> 1.0
             }
             val maxVolume = slice.maxOf { it.volume }.toDouble().coerceAtLeast(1.0)

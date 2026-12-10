@@ -11,6 +11,11 @@ data class ChartAppearance(
     val adaptiveTimeAxis: Boolean = false,
     val timeAxisSeconds: Boolean = false,
     val showMarkerOutline: Boolean = true,
+    /**
+     * Draws volume beneath price in the bottom quarter and fits the axis to visible candles and fills.
+     * When enabled, this takes precedence over [reservedVolumeFraction].
+     */
+    val overlapVolume: Boolean = false,
 ) {
     init {
         require(reservedVolumeFraction in 0f..0.5f)

@@ -87,7 +87,7 @@ fun CandlestickCanvasChart(
     val layout by remember(bars, markers, appearance, density, textMeasurer) {
         derivedStateOf {
             density.layoutCandlestickChart(
-                chartSize.toSize(), viewport, markers, bars.size, appearance, textMeasurer,
+                chartSize.toSize(), viewport, markers, bars, appearance, textMeasurer,
                 reserveCrosshairPrice = true,
             )
         }

@@ -90,6 +90,30 @@ class LineOverlayRenderTest {
     }
 
     @Test
+    fun `overlap paints quarter-height volume behind candles and keeps an outlying fill visible`() {
+        val window = BarWindow(startIndex = 10, visibleBars = 10)
+        val appearance = ChartAppearance(overlapVolume = true, compactCandles = true)
+        val colors = ChartColors.Dark.copy(grid = Color.Transparent)
+        val pixels = renderPixels(emptyList(), window, appearance = appearance, colors = colors)
+
+        fun pixel(y: Int) = pixels[y * 500 + 20]
+        assertEquals(ChartColors.Dark.background.toArgb(), pixel(205))
+        assertTrue((19..27).any { pixels[230 * 500 + it] == colors.up.toArgb() }, "the wick is above the volume")
+        assertEquals(pixel(220), pixel(270), "volume is visible on both sides of the wick")
+        assertTrue(pixel(270) != ChartColors.Dark.background.toArgb())
+
+        val withFill = renderPixels(
+            emptyList(), window, appearance = appearance,
+            markers = listOf(PriceMarker(barIndex = 10, price = 96.0, isBuy = true)),
+            colors = colors.copy(buyMarker = magenta),
+        )
+        assertTrue((19..27).any { x ->
+            val pixel = withFill[256 * 500 + x]
+            (pixel ushr 16 and 0xff) > 150 && (pixel and 0xff) > 150 && (pixel ushr 8 and 0xff) < 100
+        }, "the outlying fill stays visible in the volume area")
+    }
+
+    @Test
     fun `hiding the diamond outline keeps its fill and removes the dark edge`() {
         val window = BarWindow(startIndex = 10, visibleBars = 10)
         val marker = PriceMarker(barIndex = 10, price = 100.8, isBuy = true)
@@ -172,7 +196,7 @@ class LineOverlayRenderTest {
         val density = Density(1f)
         val text = TextMeasurer(createFontFamilyResolver(), density, LayoutDirection.Ltr)
         return density.layoutCandlestickChart(
-            Size(500f, 300f), viewport, emptyList(), 60, ChartAppearance(), text, reserveCrosshairPrice,
+            Size(500f, 300f), viewport, emptyList(), flatBars(), ChartAppearance(), text, reserveCrosshairPrice,
         )
     }
 

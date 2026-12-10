@@ -93,7 +93,7 @@ fun DrawScope.drawCandlestickChart(
     appearance: ChartAppearance,
 ) {
     val layout = layoutCandlestickChart(
-        size, viewport, markers, bars.size, appearance, textMeasurer,
+        size, viewport, markers, bars, appearance, textMeasurer,
         reserveCrosshairPrice = crosshair != null,
     )
     drawCandlestickChart(
@@ -162,7 +162,7 @@ internal fun DrawScope.drawCandlestickChart(
     val axisStyle = layout.axisStyle.copy(color = colors.axisText)
     val dateTagStyle = TextStyle(color = colors.background, fontSize = axisStyle.fontSize)
     val priceTagY = if (crosshair != null && crosshairBar != null &&
-        (appearance.reservedVolumeFraction == 0f || crosshair.y <= layout.priceBottom)) {
+        (layout.priceBottom == plotBottom || crosshair.y <= layout.priceBottom)) {
         crosshair.y.coerceIn(plotTop, layout.priceBottom)
     } else null
     val priceTag = priceTagY?.let {
@@ -209,7 +209,7 @@ internal fun DrawScope.drawCandlestickChart(
         val right = (x + volumeBarWidth / 2f).coerceAtMost(plotWidth)
         val h = viewport.volumeToHeight(b.volume, layout.volumeHeight)
         val col = (if (b.close >= b.open) colors.up else colors.down)
-            .copy(alpha = if (appearance.reservedVolumeFraction > 0f) 0.5f else 0.35f)
+            .copy(alpha = if (appearance.overlapVolume || appearance.reservedVolumeFraction > 0f) 0.5f else 0.35f)
         drawRect(col, topLeft = Offset(left, plotBottom - h), size = Size(right - left, h))
     }
 
@@ -409,8 +409,12 @@ internal class CandlestickChartLayout(
     val top = with(density) { TOP_PAD_DP.toPx() }
     val height = with(density) { (size.height - BOTTOM_AXIS_DP.toPx() - top).coerceAtLeast(1f) }
     val bottom = top + height
-    val volumeHeight = height * (appearance.reservedVolumeFraction.takeIf { it > 0f } ?: 0.18f)
-    val priceHeight = height * (1f - appearance.reservedVolumeFraction)
+    val volumeHeight = height * when {
+        appearance.overlapVolume -> 0.25f
+        appearance.reservedVolumeFraction > 0f -> appearance.reservedVolumeFraction
+        else -> 0.18f
+    }
+    val priceHeight = if (appearance.overlapVolume) height else height * (1f - appearance.reservedVolumeFraction)
     val priceBottom = top + priceHeight
 
     val axisStyle = TextStyle(fontSize = if (appearance.adaptiveTimeAxis) 11.sp else 10.sp)
@@ -443,27 +447,40 @@ internal fun Density.layoutCandlestickChart(
     size: Size,
     viewport: ChartViewport,
     markers: List<PriceMarker>,
-    barCount: Int,
+    bars: List<Candle>,
     appearance: ChartAppearance,
     textMeasurer: TextMeasurer,
     reserveCrosshairPrice: Boolean,
 ): CandlestickChartLayout {
-    val priceViewport = if (appearance.reservedVolumeFraction > 0f) {
-        viewport.includingFills(markers, viewport.startIndex, (viewport.startIndex + viewport.visibleBars).coerceAtMost(barCount))
-    } else viewport
+    val priceViewport = when {
+        appearance.overlapVolume && bars.isNotEmpty() -> {
+            val visible = ChartViewport.fit(bars, BarWindow(viewport.startIndex, viewport.visibleBars), padFraction = 0.0)
+            val fitted = visible.includingFills(markers, bars.size, padFraction = 0.0)
+            // Eight percent of the final price region on each side of the visible candle and fill range.
+            val pad = (fitted.priceHigh - fitted.priceLow) * (0.08 / 0.84)
+            fitted.copy(priceLow = fitted.priceLow - pad, priceHigh = fitted.priceHigh + pad)
+        }
+        appearance.reservedVolumeFraction > 0f -> viewport.includingFills(markers, bars.size)
+        else -> viewport
+    }
     return CandlestickChartLayout(size, this, appearance, priceViewport, textMeasurer, reserveCrosshairPrice)
 }
 
-private fun ChartViewport.includingFills(markers: List<PriceMarker>, start: Int, end: Int): ChartViewport {
+private fun ChartViewport.includingFills(
+    markers: List<PriceMarker>,
+    barCount: Int,
+    padFraction: Double = 0.06,
+): ChartViewport {
+    val end = (startIndex + visibleBars).coerceAtMost(barCount)
     var low = priceLow
     var high = priceHigh
     for (marker in markers) {
-        if (marker.barIndex !in start until end || !marker.price.isFinite()) continue
+        if (marker.barIndex !in startIndex until end || !marker.price.isFinite()) continue
         low = minOf(low, marker.price)
         high = maxOf(high, marker.price)
     }
     if (low == priceLow && high == priceHigh) return this
-    val pad = (high - low) * 0.06
+    val pad = (high - low) * padFraction
     return copy(
         priceLow = if (low < priceLow) low - pad else low,
         priceHigh = if (high > priceHigh) high + pad else high,
