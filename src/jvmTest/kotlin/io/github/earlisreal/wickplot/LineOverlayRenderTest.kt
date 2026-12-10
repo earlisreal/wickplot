@@ -114,6 +114,28 @@ class LineOverlayRenderTest {
     }
 
     @Test
+    fun `volume extends past both sides of a candle body in the overlap area`() {
+        val window = BarWindow(startIndex = 10, visibleBars = 10)
+        val bars = flatBars().toMutableList()
+        bars[10] = bars[10].copy(open = 95.1, high = 95.3, low = 94.0, close = 94.2)
+        val colors = ChartColors.Dark.copy(grid = Color.Transparent, down = Color.Red)
+        val pixels = renderPixels(
+            emptyList(), window,
+            appearance = ChartAppearance(overlapVolume = true, compactCandles = true),
+            colors = colors,
+            bars = bars,
+        )
+        val row = (0 until 48).map { x -> pixels[240 * 500 + x] }
+        val candleColor = colors.down.toArgb()
+        fun showsVolume(pixel: Int) = (pixel ushr 16 and 0xff) > 100
+        val left = row.indexOf(candleColor)
+        val right = row.lastIndexOf(candleColor)
+        assertTrue(left > 0 && right in (left + 1) until row.lastIndex, "the row crosses the candle body")
+        assertTrue(row.take(left).any(::showsVolume), "volume is visible on the left")
+        assertTrue(row.drop(right + 1).any(::showsVolume), "volume is visible on the right")
+    }
+
+    @Test
     fun `hiding the diamond outline keeps its fill and removes the dark edge`() {
         val window = BarWindow(startIndex = 10, visibleBars = 10)
         val marker = PriceMarker(barIndex = 10, price = 100.8, isBuy = true)
@@ -224,8 +246,8 @@ class LineOverlayRenderTest {
         appearance: ChartAppearance = ChartAppearance(),
         markers: List<PriceMarker> = emptyList(),
         colors: ChartColors = ChartColors.Dark,
+        bars: List<OhlcvCandle> = flatBars(),
     ): IntArray {
-        val bars = flatBars()
         val viewport = ChartViewport.fit(bars, window)
         val surface = Surface.makeRasterN32Premul(width, height)
         val density = Density(1f)

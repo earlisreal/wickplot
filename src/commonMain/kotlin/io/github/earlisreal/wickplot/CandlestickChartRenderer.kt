@@ -128,9 +128,12 @@ internal fun DrawScope.drawCandlestickChart(
     val start = viewport.startIndex
     val end = (start + viewport.visibleBars).coerceAtMost(bars.size)
     val slot = viewport.slotWidth(plotWidth)
-    val volumeBarWidth = if (appearance.compactCandles) floor(slot * 0.72f).coerceAtLeast(1f)
+    val separateVolumeWidth = if (appearance.compactCandles) floor(slot * 0.72f).coerceAtLeast(1f)
         else (slot * 0.7f).coerceAtLeast(1f)
-    val bodyW = if (appearance.compactCandles) compactCandleBodyWidth(slot, density).toFloat() else volumeBarWidth
+    val bodyW = if (appearance.compactCandles) compactCandleBodyWidth(slot, density).toFloat() else separateVolumeWidth
+    // Leave a pixel between volume bars while letting them show past the candle body.
+    val volumeBarWidth = if (appearance.overlapVolume) maxOf(separateVolumeWidth, floor(slot) - 1f)
+        else separateVolumeWidth
     val wickW = if (appearance.compactCandles) compactCandleWickWidth(density).toFloat()
         else (slot * 0.12f).coerceIn(1f, 3f)
     val priceViewport = layout.priceViewport
